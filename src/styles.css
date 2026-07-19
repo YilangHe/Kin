@@ -301,6 +301,11 @@ blockquote cite { display: block; margin-top: 10px; color: var(--ink-faint); fon
 .profile-tags span { padding: 7px 11px; }
 .note-section { margin: 5px 0; padding: 20px; border: 0; border-radius: var(--radius-md); background: var(--accent-soft); }
 .note-section .profile-label, .note-section p { color: var(--accent-ink); }
+.profile-edit-form { margin-top: 22px; padding-top: 24px; border-top: 1px solid var(--line); }
+.edit-intro { margin: 0 0 22px; color: var(--ink-soft); font-size: .8rem; }
+.profile-edit-actions { position: sticky; bottom: 0; display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin: 30px -38px -70px; padding: 18px 38px calc(22px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: color-mix(in oklch, var(--surface) 92%, transparent); backdrop-filter: blur(16px); }
+.profile-edit-actions .text-button { font-size: .78rem; }
+.profile-edit-actions .primary-button { min-height: 42px; font-size: .76rem; }
 
 .form-dialog { width: min(calc(100% - 32px), 650px); max-height: min(88vh, 760px); padding: 0; border: 1px solid var(--line); border-radius: 24px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-large); overflow: hidden; }
 .form-dialog::backdrop { background: oklch(13% 0.02 130 / .36); backdrop-filter: blur(3px); animation: fade-in .2s ease both; }
@@ -398,6 +403,7 @@ blockquote cite { display: block; margin-top: 10px; color: var(--ink-faint); fon
   .profile-drawer { width: 100%; }
   .profile-body { padding: 30px 24px 70px; }
   .profile-actions { align-items: stretch; flex-direction: column; }
+  .profile-edit-actions { margin-inline: -24px; margin-bottom: -70px; padding-inline: 24px; }
   .form-dialog { width: 100%; max-width: none; max-height: 94vh; margin: auto 0 0; border-radius: 24px 24px 0 0; border-bottom: 0; }
   .form-dialog[open] { animation-name: sheet-in; }
   .form-dialog form { max-height: 94vh; padding: 27px 22px calc(25px + env(safe-area-inset-bottom)); }
