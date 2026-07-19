@@ -2,6 +2,48 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 const DAY = 86_400_000
 
+function localDate(date = new Date()) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate())
+}
+
+function parseDateOnly(value) {
+  const [year, month, day] = value.split('-').map(Number)
+  return new Date(year, month - 1, day)
+}
+
+function calendarDay(date) {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY
+}
+
+function dateInputValue(date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function useToday() {
+  const [today, setToday] = useState(localDate)
+
+  useEffect(() => {
+    let timer
+
+    function scheduleNextDay() {
+      const now = new Date()
+      const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+      timer = setTimeout(() => {
+        setToday(localDate())
+        scheduleNextDay()
+      }, tomorrow - now + 1_000)
+    }
+
+    scheduleNextDay()
+    return () => clearTimeout(timer)
+  }, [])
+
+  return today
+}
+
 const starterFriends = [
   {
     id: 1,
@@ -114,12 +156,12 @@ function Avatar({ friend, size = 'medium' }) {
   return <div className={`avatar avatar-${size} avatar-${friend.color || 'sage'}`} aria-hidden="true">{friend.initials}</div>
 }
 
-function dayDiff(date) {
-  return Math.max(0, Math.floor((new Date('2026-07-18T12:00:00') - new Date(`${date}T12:00:00`)) / DAY))
+function dayDiff(date, today = localDate()) {
+  return Math.max(0, calendarDay(today) - calendarDay(parseDateOnly(date)))
 }
 
-function formatRelative(date) {
-  const days = dayDiff(date)
+function formatRelative(date, today = localDate()) {
+  const days = dayDiff(date, today)
   if (days === 0) return 'Today'
   if (days === 1) return 'Yesterday'
   if (days < 7) return `${days} days ago`
@@ -128,27 +170,27 @@ function formatRelative(date) {
   return `${Math.floor(days / 30)} months ago`
 }
 
-function birthdayDistance(birthday) {
-  const now = new Date('2026-07-18T12:00:00')
-  const birth = new Date(`${birthday}T12:00:00`)
-  let next = new Date(now.getFullYear(), birth.getMonth(), birth.getDate())
-  if (next < now) next = new Date(now.getFullYear() + 1, birth.getMonth(), birth.getDate())
-  return Math.ceil((next - now) / DAY)
+function birthdayDistance(birthday, today = localDate()) {
+  const birth = parseDateOnly(birthday)
+  let next = new Date(today.getFullYear(), birth.getMonth(), birth.getDate())
+  if (calendarDay(next) < calendarDay(today)) next = new Date(today.getFullYear() + 1, birth.getMonth(), birth.getDate())
+  return calendarDay(next) - calendarDay(today)
 }
 
 function formatDate(date, options = { month: 'long', day: 'numeric', year: 'numeric' }) {
-  return new Intl.DateTimeFormat('en-US', options).format(new Date(`${date}T12:00:00`))
+  const value = typeof date === 'string' ? parseDateOnly(date) : date
+  return new Intl.DateTimeFormat('en-US', options).format(value)
 }
 
-function recommendationFor(friend) {
-  const days = dayDiff(friend.lastMet)
-  const birthday = birthdayDistance(friend.birthday)
+function recommendationFor(friend, today) {
+  const days = dayDiff(friend.lastMet, today)
+  const birthday = birthdayDistance(friend.birthday, today)
   const interest = friend.interests[0]
   const activity = activityMap[interest.toLowerCase()] || ['Take a long neighborhood walk', 'It is simple to plan and leaves plenty of space to reconnect.']
   const score = days + (birthday <= 21 ? 35 : 0)
   const reasons = []
   if (days > 45) reasons.push(`You haven’t seen each other in ${days} days`)
-  else reasons.push(`Your last catch-up was ${formatRelative(friend.lastMet).toLowerCase()}`)
+  else reasons.push(`Your last catch-up was ${formatRelative(friend.lastMet, today).toLowerCase()}`)
   if (birthday <= 21) reasons.push(`${friend.name.split(' ')[0]}’s birthday is in ${birthday} days`)
   reasons.push(`You both enjoy ${interest.toLowerCase()}`)
   return { friend, activity, score, reasons }
@@ -167,6 +209,8 @@ function App() {
   const [toast, setToast] = useState('')
   const addDialog = useRef(null)
   const logDialog = useRef(null)
+  const today = useToday()
+  const todayValue = dateInputValue(today)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -181,9 +225,9 @@ function App() {
     return () => clearTimeout(timer)
   }, [toast])
 
-  const recommendations = useMemo(() => friends.map(recommendationFor).sort((a, b) => b.score - a.score), [friends])
+  const recommendations = useMemo(() => friends.map(friend => recommendationFor(friend, today)).sort((a, b) => b.score - a.score), [friends, today])
   const visibleFriends = friends.filter(friend => `${friend.name} ${friend.interests.join(' ')}`.toLowerCase().includes(search.toLowerCase()))
-  const upcomingBirthdays = [...friends].sort((a, b) => birthdayDistance(a.birthday) - birthdayDistance(b.birthday)).slice(0, 3)
+  const upcomingBirthdays = [...friends].sort((a, b) => birthdayDistance(a.birthday, today) - birthdayDistance(b.birthday, today)).slice(0, 3)
 
   function openLog(friend) {
     setLogFriend(friend)
@@ -253,9 +297,9 @@ function App() {
       </header>
 
       <main id="main-content" className="main-content">
-        {view === 'today' && <TodayView recommendations={recommendations} birthdays={upcomingBirthdays} friends={friends} onLog={openLog} onSelect={setSelected} onViewAll={() => setView('people')} />}
-        {view === 'people' && <PeopleView friends={visibleFriends} search={search} setSearch={setSearch} onAdd={() => addDialog.current?.showModal()} onSelect={setSelected} />}
-        {view === 'memories' && <MemoriesView friends={friends} onLog={openLog} />}
+        {view === 'today' && <TodayView recommendations={recommendations} birthdays={upcomingBirthdays} friends={friends} today={today} onLog={openLog} onSelect={setSelected} onViewAll={() => setView('people')} />}
+        {view === 'people' && <PeopleView friends={visibleFriends} today={today} search={search} setSearch={setSearch} onAdd={() => addDialog.current?.showModal()} onSelect={setSelected} />}
+        {view === 'memories' && <MemoriesView friends={friends} today={today} onLog={openLog} />}
       </main>
 
       <nav className="mobile-nav" aria-label="Mobile navigation">
@@ -264,9 +308,9 @@ function App() {
         <NavButton active={view === 'memories'} icon="memory" label="Memories" onClick={() => setView('memories')} />
       </nav>
 
-      {selected && <ProfileDrawer friend={selected} onClose={() => setSelected(null)} onLog={() => { setSelected(null); openLog(selected) }} onSave={updateFriend} />}
+      {selected && <ProfileDrawer friend={selected} today={today} onClose={() => setSelected(null)} onLog={() => { setSelected(null); openLog(selected) }} onSave={updateFriend} />}
       <AddFriendDialog ref={addDialog} onSubmit={addFriend} />
-      <LogDialog ref={logDialog} friend={logFriend} friends={friends} onSubmit={logCatchup} />
+      <LogDialog ref={logDialog} friend={logFriend} friends={friends} today={todayValue} onSubmit={logCatchup} />
       <div className={`toast ${toast ? 'toast-visible' : ''}`} role="status"><span className="toast-check"><Icon name="check" size={16}/></span>{toast}</div>
     </div>
   )
@@ -276,11 +320,11 @@ function NavButton({ active, icon, label, onClick, count }) {
   return <button className={`nav-button ${active ? 'active' : ''}`} onClick={onClick} aria-current={active ? 'page' : undefined}><Icon name={icon}/><span>{label}</span>{count !== undefined && <em>{count}</em>}</button>
 }
 
-function TodayView({ recommendations, birthdays, friends, onLog, onSelect, onViewAll }) {
+function TodayView({ recommendations, birthdays, friends, today, onLog, onSelect, onViewAll }) {
   const lead = recommendations[0]
   return <div className="page page-today">
     <section className="page-heading reveal">
-      <p className="eyebrow">SATURDAY, JULY 18</p>
+      <p className="eyebrow">{formatDate(today, { weekday: 'long', month: 'long', day: 'numeric' }).toUpperCase()}</p>
       <h1>Good morning, Charles.</h1>
       <p>A small nudge toward the people who matter.</p>
     </section>
@@ -292,7 +336,7 @@ function TodayView({ recommendations, birthdays, friends, onLog, onSelect, onVie
           <div className="recommendation-portrait" onClick={() => onSelect(lead.friend)} role="button" tabIndex="0" onKeyDown={e => e.key === 'Enter' && onSelect(lead.friend)}>
             <div className={`portrait-wash wash-${lead.friend.color}`}/>
             <Avatar friend={lead.friend} size="hero" />
-            <div className="portrait-caption"><span>RECONNECT WITH</span><strong>{lead.friend.name}</strong><small>{formatRelative(lead.friend.lastMet)}</small></div>
+            <div className="portrait-caption"><span>RECONNECT WITH</span><strong>{lead.friend.name}</strong><small>{formatRelative(lead.friend.lastMet, today)}</small></div>
           </div>
           <div className="recommendation-copy">
             <span className="soft-label">A good moment to reach out</span>
@@ -328,7 +372,7 @@ function TodayView({ recommendations, birthdays, friends, onLog, onSelect, onVie
         </section>
         <section className="birthday-block">
           <div className="section-label"><span>Coming up</span><Icon name="cake" size={18}/></div>
-          {birthdays.map(friend => <button key={friend.id} className="birthday-row" onClick={() => onSelect(friend)}><Avatar friend={friend} size="tiny"/><span><strong>{friend.name}</strong><small>{formatDate(friend.birthday, { month: 'long', day: 'numeric' })}</small></span><em>{birthdayDistance(friend.birthday)}d</em></button>)}
+          {birthdays.map(friend => <button key={friend.id} className="birthday-row" onClick={() => onSelect(friend)}><Avatar friend={friend} size="tiny"/><span><strong>{friend.name}</strong><small>{formatDate(friend.birthday, { month: 'long', day: 'numeric' })}</small></span><em>{birthdayDistance(friend.birthday, today)}d</em></button>)}
         </section>
         <blockquote>“Friendship is attention, given over time.”<cite>Your weekly thought</cite></blockquote>
       </aside>
@@ -336,7 +380,7 @@ function TodayView({ recommendations, birthdays, friends, onLog, onSelect, onVie
   </div>
 }
 
-function PeopleView({ friends, search, setSearch, onAdd, onSelect }) {
+function PeopleView({ friends, today, search, setSearch, onAdd, onSelect }) {
   return <div className="page people-page">
     <section className="page-heading compact-heading reveal"><p className="eyebrow">YOUR PEOPLE</p><h1>The people you keep close.</h1><p>Details worth remembering, all in one thoughtful place.</p></section>
     <div className="people-tools reveal delay-1">
@@ -346,17 +390,17 @@ function PeopleView({ friends, search, setSearch, onAdd, onSelect }) {
     <div className="people-list reveal delay-2">
       {friends.length ? friends.map(friend => <button className="person-card" key={friend.id} onClick={() => onSelect(friend)}>
         <Avatar friend={friend} size="large"/>
-        <span className="person-main"><strong>{friend.name}</strong><small>Friends since {new Date(`${friend.metDate}T12:00:00`).getFullYear()}</small></span>
+        <span className="person-main"><strong>{friend.name}</strong><small>Friends since {parseDateOnly(friend.metDate).getFullYear()}</small></span>
         <span className="interest-list">{friend.interests.slice(0, 2).map(interest => <em key={interest}>{interest}</em>)}</span>
-        <span className="last-seen"><small>LAST SAW</small><strong>{formatRelative(friend.lastMet)}</strong></span>
+        <span className="last-seen"><small>LAST SAW</small><strong>{formatRelative(friend.lastMet, today)}</strong></span>
         <span className="round-arrow"><Icon name="arrow" size={17}/></span>
       </button>) : <div className="empty-state"><span className="empty-mark"><Icon name="search"/></span><h2>No one found</h2><p>Try another name or interest.</p></div>}
     </div>
   </div>
 }
 
-function MemoriesView({ friends, onLog }) {
-  const ordered = [...friends].sort((a, b) => new Date(b.lastMet) - new Date(a.lastMet))
+function MemoriesView({ friends, today, onLog }) {
+  const ordered = [...friends].sort((a, b) => calendarDay(parseDateOnly(b.lastMet)) - calendarDay(parseDateOnly(a.lastMet)))
   return <div className="page memories-page">
     <section className="page-heading compact-heading reveal"><p className="eyebrow">SHARED TIME</p><h1>Moments worth keeping.</h1><p>A quiet record of the last time you were together.</p></section>
     <button className="log-callout reveal delay-1" onClick={() => onLog(null)}><span className="log-icon"><Icon name="plus"/></span><span><strong>Log a recent catch-up</strong><small>Choose a friend and capture what you did.</small></span><Icon name="arrow"/></button>
@@ -364,13 +408,13 @@ function MemoriesView({ friends, onLog }) {
       {ordered.map((friend, index) => <article className="memory-item" key={friend.id}>
         <div className="timeline-date"><strong>{formatDate(friend.lastMet, { day: '2-digit' })}</strong><span>{formatDate(friend.lastMet, { month: 'short' }).toUpperCase()}</span></div>
         <div className="timeline-line"><i/>{index < ordered.length - 1 && <span/>}</div>
-        <div className="memory-content"><div className="memory-person"><Avatar friend={friend} size="tiny"/><strong>{friend.name}</strong><small>{formatRelative(friend.lastMet)}</small></div><p>{friend.lastActivity}</p><button onClick={() => onLog(friend)}>Add another memory <Icon name="arrow" size={14}/></button></div>
+        <div className="memory-content"><div className="memory-person"><Avatar friend={friend} size="tiny"/><strong>{friend.name}</strong><small>{formatRelative(friend.lastMet, today)}</small></div><p>{friend.lastActivity}</p><button onClick={() => onLog(friend)}>Add another memory <Icon name="arrow" size={14}/></button></div>
       </article>)}
     </section>
   </div>
 }
 
-function ProfileDrawer({ friend, onClose, onLog, onSave }) {
+function ProfileDrawer({ friend, today, onClose, onLog, onSave }) {
   const [isEditing, setIsEditing] = useState(false)
 
   function saveProfile(event) {
@@ -394,11 +438,11 @@ function ProfileDrawer({ friend, onClose, onLog, onSave }) {
   return <div className="drawer-layer" role="presentation" onMouseDown={e => e.target === e.currentTarget && onClose()}>
     <aside className="profile-drawer" role="dialog" aria-modal="true" aria-labelledby="profile-name">
       <button className="icon-button drawer-close" onClick={onClose} aria-label="Close profile"><Icon name="close"/></button>
-      <div className={`profile-hero wash-${friend.color}`}><Avatar friend={friend} size="hero"/><p>Friends since {new Date(`${friend.metDate}T12:00:00`).getFullYear()}</p></div>
+      <div className={`profile-hero wash-${friend.color}`}><Avatar friend={friend} size="hero"/><p>Friends since {parseDateOnly(friend.metDate).getFullYear()}</p></div>
       <div className="profile-body">
         <p className="eyebrow">FRIEND PROFILE</p><h2 id="profile-name">{friend.name}</h2>
         {!isEditing ? <>
-          <div className="profile-meta"><span><Icon name="cake" size={17}/>{formatDate(friend.birthday, { month: 'long', day: 'numeric' })}</span><span><Icon name="calendar" size={17}/>Last saw {formatRelative(friend.lastMet).toLowerCase()}</span></div>
+          <div className="profile-meta"><span><Icon name="cake" size={17}/>{formatDate(friend.birthday, { month: 'long', day: 'numeric' })}</span><span><Icon name="calendar" size={17}/>Last saw {formatRelative(friend.lastMet, today).toLowerCase()}</span></div>
           <div className="profile-actions"><button className="primary-button" onClick={onLog}><Icon name="plus" size={17}/>Log catch-up</button><button className="secondary-button" onClick={() => setIsEditing(true)}><Icon name="edit" size={16}/>Edit profile</button></div>
           <section className="profile-section"><span className="profile-label">HOW YOU MET</span><p>{friend.metStory}</p><small>{formatDate(friend.metDate)}</small></section>
           <section className="profile-section"><span className="profile-label">INTERESTS &amp; HOBBIES</span><div className="profile-tags">{friend.interests.map(item => <span key={item}>{item}</span>)}</div></section>
@@ -438,13 +482,13 @@ function AddFriendDialog({ ref, onSubmit }) {
   </dialog>
 }
 
-function LogDialog({ ref, friend, friends, onSubmit }) {
+function LogDialog({ ref, friend, friends, today, onSubmit }) {
   return <dialog ref={ref} className="form-dialog small-dialog" onClick={e => e.target === e.currentTarget && e.currentTarget.close()}>
     <form onSubmit={onSubmit}>
       <div className="dialog-header"><div><p className="eyebrow">SHARED TIME</p><h2>Log a catch-up</h2><p>{friend ? `What did you and ${friend.name.split(' ')[0]} get up to?` : 'Capture a recent moment.'}</p></div><button type="button" className="icon-button" onClick={() => ref.current.close()} aria-label="Close"><Icon name="close"/></button></div>
       <div className="form-grid single-column">
         {!friend && <label className="field"><span>Friend</span><select name="friendId" required defaultValue=""><option value="" disabled>Choose someone</option>{friends.map(person => <option value={person.id} key={person.id}>{person.name}</option>)}</select></label>}
-        <label className="field"><span>When</span><input name="date" type="date" max="2026-07-18" defaultValue="2026-07-18" required /></label>
+        <label className="field"><span>When</span><input key={today} name="date" type="date" max={today} defaultValue={today} required /></label>
         <label className="field"><span>What you did</span><textarea name="activity" rows="4" required placeholder="Coffee at Devoción, then a walk through the park…" /></label>
       </div>
       <div className="dialog-actions"><button type="button" className="text-button" onClick={() => ref.current.close()}>Cancel</button><button className="primary-button">Save memory</button></div>
