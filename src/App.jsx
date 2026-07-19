@@ -104,6 +104,7 @@ function Icon({ name, size = 20 }) {
     check: <path d="m5 12 4 4L19 6"/>,
     close: <path d="M6 6l12 12M18 6 6 18"/>,
     note: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></>,
+    edit: <><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></>,
     chevron: <path d="m6 9 6 6 6-6"/>,
   }
   return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
@@ -221,6 +222,12 @@ function App() {
     setLogFriend(null)
   }
 
+  function updateFriend(updatedFriend) {
+    setFriends(current => current.map(friend => friend.id === updatedFriend.id ? updatedFriend : friend))
+    setSelected(updatedFriend)
+    setToast(`${updatedFriend.name.split(' ')[0]}'s profile was updated`)
+  }
+
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to main content</a>
@@ -257,7 +264,7 @@ function App() {
         <NavButton active={view === 'memories'} icon="memory" label="Memories" onClick={() => setView('memories')} />
       </nav>
 
-      {selected && <ProfileDrawer friend={selected} onClose={() => setSelected(null)} onLog={() => { setSelected(null); openLog(selected) }} />}
+      {selected && <ProfileDrawer friend={selected} onClose={() => setSelected(null)} onLog={() => { setSelected(null); openLog(selected) }} onSave={updateFriend} />}
       <AddFriendDialog ref={addDialog} onSubmit={addFriend} />
       <LogDialog ref={logDialog} friend={logFriend} friends={friends} onSubmit={logCatchup} />
       <div className={`toast ${toast ? 'toast-visible' : ''}`} role="status"><span className="toast-check"><Icon name="check" size={16}/></span>{toast}</div>
@@ -363,19 +370,52 @@ function MemoriesView({ friends, onLog }) {
   </div>
 }
 
-function ProfileDrawer({ friend, onClose, onLog }) {
+function ProfileDrawer({ friend, onClose, onLog, onSave }) {
+  const [isEditing, setIsEditing] = useState(false)
+
+  function saveProfile(event) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const name = data.get('name').trim()
+    const interests = data.get('interests').split(',').map(item => item.trim()).filter(Boolean)
+    onSave({
+      ...friend,
+      name,
+      birthday: data.get('birthday'),
+      metDate: data.get('metDate'),
+      metStory: data.get('metStory').trim(),
+      interests,
+      note: data.get('note').trim(),
+      initials: name.split(' ').map(part => part[0]).slice(0, 2).join('').toUpperCase(),
+    })
+    setIsEditing(false)
+  }
+
   return <div className="drawer-layer" role="presentation" onMouseDown={e => e.target === e.currentTarget && onClose()}>
     <aside className="profile-drawer" role="dialog" aria-modal="true" aria-labelledby="profile-name">
       <button className="icon-button drawer-close" onClick={onClose} aria-label="Close profile"><Icon name="close"/></button>
       <div className={`profile-hero wash-${friend.color}`}><Avatar friend={friend} size="hero"/><p>Friends since {new Date(`${friend.metDate}T12:00:00`).getFullYear()}</p></div>
       <div className="profile-body">
         <p className="eyebrow">FRIEND PROFILE</p><h2 id="profile-name">{friend.name}</h2>
-        <div className="profile-meta"><span><Icon name="cake" size={17}/>{formatDate(friend.birthday, { month: 'long', day: 'numeric' })}</span><span><Icon name="calendar" size={17}/>Last saw {formatRelative(friend.lastMet).toLowerCase()}</span></div>
-        <div className="profile-actions"><button className="primary-button" onClick={onLog}><Icon name="plus" size={17}/>Log catch-up</button></div>
-        <section className="profile-section"><span className="profile-label">HOW YOU MET</span><p>{friend.metStory}</p><small>{formatDate(friend.metDate)}</small></section>
-        <section className="profile-section"><span className="profile-label">INTERESTS</span><div className="profile-tags">{friend.interests.map(item => <span key={item}>{item}</span>)}</div></section>
-        <section className="profile-section note-section"><span className="profile-label"><Icon name="note" size={15}/>REMEMBER</span><p>{friend.note}</p></section>
-        <section className="profile-section"><span className="profile-label">LAST TIME TOGETHER</span><p>{friend.lastActivity}</p><small>{formatDate(friend.lastMet)}</small></section>
+        {!isEditing ? <>
+          <div className="profile-meta"><span><Icon name="cake" size={17}/>{formatDate(friend.birthday, { month: 'long', day: 'numeric' })}</span><span><Icon name="calendar" size={17}/>Last saw {formatRelative(friend.lastMet).toLowerCase()}</span></div>
+          <div className="profile-actions"><button className="primary-button" onClick={onLog}><Icon name="plus" size={17}/>Log catch-up</button><button className="secondary-button" onClick={() => setIsEditing(true)}><Icon name="edit" size={16}/>Edit profile</button></div>
+          <section className="profile-section"><span className="profile-label">HOW YOU MET</span><p>{friend.metStory}</p><small>{formatDate(friend.metDate)}</small></section>
+          <section className="profile-section"><span className="profile-label">INTERESTS &amp; HOBBIES</span><div className="profile-tags">{friend.interests.map(item => <span key={item}>{item}</span>)}</div></section>
+          <section className="profile-section note-section"><span className="profile-label"><Icon name="note" size={15}/>REMEMBER</span><p>{friend.note || 'Nothing noted yet.'}</p></section>
+          <section className="profile-section"><span className="profile-label">LAST TIME TOGETHER</span><p>{friend.lastActivity}</p><small>{formatDate(friend.lastMet)}</small></section>
+        </> : <form className="profile-edit-form" onSubmit={saveProfile}>
+          <p className="edit-intro">Keep the details that help you show up thoughtfully.</p>
+          <div className="form-grid">
+            <label className="field field-wide"><span>Name</span><input name="name" required defaultValue={friend.name} autoFocus /></label>
+            <label className="field"><span>Birthday</span><input name="birthday" type="date" required defaultValue={friend.birthday} /></label>
+            <label className="field"><span>When you met</span><input name="metDate" type="date" required defaultValue={friend.metDate} /></label>
+            <label className="field field-wide"><span>How you first met</span><textarea name="metStory" required defaultValue={friend.metStory} rows="4" /></label>
+            <label className="field field-wide"><span>Interests &amp; hobbies</span><input name="interests" required defaultValue={friend.interests.join(', ')} /><small>Separate interests with commas</small></label>
+            <label className="field field-wide"><span>Something to remember <em>Optional</em></span><textarea name="note" defaultValue={friend.note} rows="3" /></label>
+          </div>
+          <div className="profile-edit-actions"><button type="button" className="text-button" onClick={() => setIsEditing(false)}>Cancel</button><button className="primary-button"><Icon name="check" size={16}/>Save changes</button></div>
+        </form>}
       </div>
     </aside>
   </div>
